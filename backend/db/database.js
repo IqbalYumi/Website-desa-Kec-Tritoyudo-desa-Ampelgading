@@ -1,17 +1,21 @@
-// backend/database.js
-const sqlite3 = require('sqlite3').verbose();
-const path = require('path');
+const { Pool } = require('pg');
 
-// Tentukan path ke file pengaduan.db
-const dbPath = path.join(__dirname, 'pengaduan.db');
-
-// Buat dan export koneksi ke database
-const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error('Gagal koneksi ke database:', err.message);
-  } else {
-    console.log('Berhasil konek ke database SQLite.');
-  }
+const pool = new Pool({
+  host: 'localhost',
+  user: 'postgres',       // sesuaikan user postgres kamu
+  password: 'iqbal', // sesuaikan
+  database: 'pengaduan_db',
+  port: 5432
 });
 
-module.exports = db;
+(async () => {
+  try {
+    const client = await pool.connect();
+    console.log('✅ Berhasil konek ke PostgreSQL');
+    client.release();
+  } catch (err) {
+    console.error('❌ Gagal koneksi ke PostgreSQL:', err.message);
+  }
+})();
+
+module.exports = pool;

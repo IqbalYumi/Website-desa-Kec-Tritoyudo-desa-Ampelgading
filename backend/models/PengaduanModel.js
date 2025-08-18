@@ -1,47 +1,46 @@
-const sqlite3 = require('sqlite3').verbose();
-const path = require('path');
+const express = require('express');
+const router = express.Router();
+const mysql = require('mysql2/promise');
 
-// Koneksi ke database
-const dbPath = path.join(__dirname, '..', 'pengaduan.db');
-const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error('Gagal koneksi ke database:', err.message);
-  } else {
-    console.log('Model terhubung ke database SQLite.');
+// Buat pool koneksi MySQL
+const pool = mysql.createPool({
+  host: process.env.MYSQL_HOST || 'localhost',
+  user: process.env.MYSQL_USER || 'root',
+  password: process.env.MYSQL_PASSWORD || '',
+  database: process.env.MYSQL_DATABASE || 'pengaduan_db',
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0
+});
+
+// GET semua pengaduan
+router.get('/', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM pengaduan ORDER BY id DESC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
-// Buat tabel jika belum ada
-db.run(`
-  CREATE TABLE IF NOT EXISTS pengaduan (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nama TEXT NOT NULL,
-    email TEXT,
-    isi TEXT NOT NULL,
-    rt TEXT,
-    rw TEXT,
-    alamat TEXT
-  )
-`);
+// POST pengaduan baru
+router.post('/', async (req, res) => {
+  const { nama, email, isi, rt, rw, alamat } = req.body;
 
-const PengaduanModel = {
-  // Ambil semua pengaduan
-  getAll(callback) {
-    db.all('SELECT * FROM pengaduan ORDER BY id DESC', [], callback);
-  },
-
-  // Tambah pengaduan
-  add(pengaduanData, callback) {
-    const { nama, email, isi, rt, rw, alamat } = pengaduanData;
-    const query = `
-      INSERT INTO pengaduan (nama, email, isi, rt, rw, alamat)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `;
-    const params = [nama, email, isi, rt, rw, alamat];
-    db.run(query, params, function (err) {
-      callback(err, this?.lastID);
-    });
+  if (!nama || !isi) {
+    return res.status(400).json({ error: 'Nama dan isi pengaduan wajib diisi.' });
   }
-};
 
-module.exports = PengaduanModel;
+  try {
+    const [result] = await pool.query(
+      `INSERT INTO pengaduan (nama, email, isi, rt, rw, alamat) VALUES (?, ?, ?, ?, ?, ?)`,
+      [nama, email, isi, rt, rw, alamat]
+    );
+
+    res.status(201).json({ message: 'Pengaduan berhasil ditambahkan.', id: result.insertId });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+module.exports = router;

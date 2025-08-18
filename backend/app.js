@@ -1,73 +1,71 @@
-// app.js (pakai ES module)
+// app.js (pakai ES Module + PostgreSQL)
 import express from 'express';
 import cors from 'cors';
-import sqlite3 from 'sqlite3';
-import path from 'path';
-import { fileURLToPath } from 'url';
-import { dirname } from 'path';
+import pkg from 'pg';
 
-// Konversi __dirname di ESM
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
+const { Pool } = pkg;
 
 // Inisialisasi
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 // Middleware
 app.use(cors());
 app.use(express.json());
 
-// DB setup
-const dbPath = path.join(__dirname, 'pengaduan.db');
-const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error('Gagal koneksi ke database:', err.message);
-  } else {
-    console.log('Terhubung ke database SQLite.');
+// Setup koneksi PostgreSQL (gunakan pool)
+const pool = new Pool({
+  host: process.env.PG_HOST || 'localhost',
+  user: process.env.PG_USER || 'postgres',
+  password: process.env.PG_PASSWORD || 'iqbal', // isi sesuai password PostgreSQL kamu
+  database: process.env.PG_DATABASE || 'pengaduan_db',
+  port: process.env.PG_PORT || 5432,
+  max: 10,
+  idleTimeoutMillis: 30000,
+});
+
+// Test koneksi ke PostgreSQL
+(async () => {
+  try {
+    const client = await pool.connect();
+    console.log("✅ Berhasil konek ke PostgreSQL.");
+    client.release();
+  } catch (err) {
+    console.error("❌ Gagal koneksi ke PostgreSQL:", err.message);
+  }
+})();
+
+// Endpoint GET semua pengaduan
+app.get('/pengaduan', async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT * FROM pengaduan ORDER BY id DESC`);
+    res.json(result.rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
-// Buat tabel
-db.run(`
-  CREATE TABLE IF NOT EXISTS pengaduan (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nama TEXT NOT NULL,
-    email TEXT,
-    isi TEXT NOT NULL,
-    rt TEXT,
-    rw TEXT,
-    alamat TEXT
-  )
-`);
-
-// Endpoints
-app.get('/pengaduan', (req, res) => {
-  db.all('SELECT * FROM pengaduan ORDER BY id DESC', [], (err, rows) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
-  });
-});
-
-app.post('/pengaduan', (req, res) => {
+// Endpoint POST tambah pengaduan
+app.post('/pengaduan', async (req, res) => {
   const { nama, email, isi, rt, rw, alamat } = req.body;
   if (!nama || !isi) {
     return res.status(400).json({ error: 'Nama dan isi pengaduan wajib diisi.' });
   }
 
-  const query = `
-    INSERT INTO pengaduan (nama, email, isi, rt, rw, alamat)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `;
-  const params = [nama, email, isi, rt, rw, alamat];
+  try {
+    const result = await pool.query(
+      `INSERT INTO pengaduan (nama, email, isi, rt, rw, alamat) 
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [nama, email, isi, rt, rw, alamat]
+    );
 
-  db.run(query, params, function (err) {
-    if (err) return res.status(500).json({ error: err.message });
-    res.status(201).json({ message: 'Pengaduan berhasil ditambahkan.', id: this.lastID });
-  });
+    res.status(201).json({ message: 'Pengaduan berhasil ditambahkan.', id: result.rows[0].id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // Jalankan server
 app.listen(PORT, () => {
-  console.log(`Server berjalan di http://localhost:${PORT}`);
+  console.log(`🚀 Server berjalan di http://localhost:${PORT}`);
 });
